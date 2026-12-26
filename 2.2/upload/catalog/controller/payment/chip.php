@@ -54,11 +54,17 @@ class ControllerPaymentChip extends Controller {
 
 		$chip_token_id = (int)$this->request->get['chip_token_id'];
 
+		if (!$this->customer->isLogged()) {
+			$this->session->data['error'] = $this->language->get('error_invalid_token');
+			$this->response->redirect($this->url->link('checkout/checkout', '', true));
+			return;
+		}
+
 		$this->load->model('payment/chip');
 		$this->load->model('checkout/order');
 		$this->load->model('account/order');
 
-		$token_data = $this->model_payment_chip->getTokenByChipTokenId($chip_token_id);
+		$token_data = $this->model_payment_chip->getToken((int)$this->customer->getId(), $chip_token_id);
 
 		if (!$token_data || !isset($token_data['token_id'])) {
 			$this->session->data['error'] = $this->language->get('error_invalid_token');

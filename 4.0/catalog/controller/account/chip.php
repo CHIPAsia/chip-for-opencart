@@ -161,8 +161,13 @@ class Chip extends \Opencart\System\Engine\Controller {
 			$chip_token_id = 0;
 		}
 
-		if (!$this->customer->isLogged()) {
+		if (!$this->customer->isLogged() || !isset($this->request->get['customer_token']) || !isset($this->session->data['customer_token']) || ($this->request->get['customer_token'] != $this->session->data['customer_token'])) {
 			$json['error'] = $this->language->get('error_logged');
+
+			$this->response->addHeader('Content-Type: application/json');
+			$this->response->setOutput(json_encode($json));
+
+			return;
 		}
 
 		$this->load->model('extension/chip/payment/chip');
@@ -205,6 +210,12 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$this->load->language('extension/chip/account/chip');
 		$this->load->model('extension/chip/payment/chip');
 		$this->load->model('account/customer');
+
+		if (!$this->customer->isLogged() || !isset($this->request->get['customer_token']) || !isset($this->session->data['customer_token']) || ($this->request->get['customer_token'] != $this->session->data['customer_token'])) {
+			$this->response->redirect($this->url->link('account/login', 'language=' . $this->config->get('config_language'), true));
+
+			return;
+		}
 
 		$chip_subscription_id = isset($this->request->get['chip_subscription_id'])
 			? (int)$this->request->get['chip_subscription_id'] : 0;
@@ -298,8 +309,13 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		$json = [];
 
-		if (!$this->customer->isLogged()) {
+		if (!$this->customer->isLogged() || !isset($this->request->get['customer_token']) || !isset($this->session->data['customer_token']) || ($this->request->get['customer_token'] != $this->session->data['customer_token'])) {
 			$json['error'] = $this->language->get('error_logged');
+
+			$this->response->addHeader('Content-Type: application/json');
+			$this->response->setOutput(json_encode($json));
+
+			return;
 		}
 
 		$chip_subscription_id = isset($this->request->post['chip_subscription_id'])
@@ -487,7 +503,7 @@ class Chip extends \Opencart\System\Engine\Controller {
 	 * Success redirect for adding payment method
 	 */
 	public function success_add_card(): void {
-		if (!isset($this->request->get['customer_token']) || !isset($this->session->data['customer_token']) || ($this->request->get['customer_token'] != $this->session->data['customer_token'])) {
+		if (!$this->customer->isLogged() || !isset($this->request->get['customer_token']) || !isset($this->session->data['customer_token']) || ($this->request->get['customer_token'] != $this->session->data['customer_token'])) {
 			$this->response->redirect($this->url->link('account/login', 'language=' . $this->config->get('config_language'), true));
 			return;
 		}

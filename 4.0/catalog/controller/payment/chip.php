@@ -111,7 +111,7 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		$params = [
 			'success_callback' => $this->url->link('extension/chip/payment/chip|success_callback'),
-			'success_redirect' => $this->url->link('extension/chip/payment/chip|success_redirect'),
+			'success_redirect' => $this->url->link('extension/chip/payment/chip|success_redirect', 'order_id=' . (int)$this->session->data['order_id']),
 			'failure_redirect' => $this->url->link('checkout/checkout', 'language=' . $this->config->get('config_language')),
 			'cancel_redirect'  => $this->url->link('checkout/cart', 'language=' . $this->config->get('config_language')),
 			'creator_agent'    => 'OC40: ' . CHIP_OPENCART_VERSION,
@@ -160,11 +160,11 @@ class Chip extends \Opencart\System\Engine\Controller {
 		}
 
 		if ($this->config->get('payment_chip_canceled_behavior') == 'cancel_order') {
-			$params['cancel_redirect'] = $this->url->link('extension/chip/payment/chip|cancel_redirect');
+			$params['cancel_redirect'] = $this->url->link('extension/chip/payment/chip|cancel_redirect', 'order_id=' . (int)$this->session->data['order_id']);
 		}
 
 		if ($this->config->get('payment_chip_failed_behavior') == 'fail_order') {
-			$params['failure_redirect'] = $this->url->link('extension/chip/payment/chip|failure_redirect');
+			$params['failure_redirect'] = $this->url->link('extension/chip/payment/chip|failure_redirect', 'order_id=' . (int)$this->session->data['order_id']);
 		}
 
 		foreach ($products as $product) {
@@ -366,7 +366,7 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		$params = [
 			'success_callback' => $this->url->link('extension/chip/payment/chip|success_callback'),
-			'success_redirect' => $this->url->link('extension/chip/payment/chip|success_redirect'),
+			'success_redirect' => $this->url->link('extension/chip/payment/chip|success_redirect', 'order_id=' . (int)$this->session->data['order_id']),
 			'failure_redirect' => $this->url->link('checkout/checkout', 'language=' . $this->config->get('config_language')),
 			'cancel_redirect'  => $this->url->link('checkout/cart', 'language=' . $this->config->get('config_language')),
 			'creator_agent'    => 'OC40: ' . CHIP_OPENCART_VERSION,
@@ -415,11 +415,11 @@ class Chip extends \Opencart\System\Engine\Controller {
 		}
 
 		if ($this->config->get('payment_chip_canceled_behavior') == 'cancel_order') {
-			$params['cancel_redirect'] = $this->url->link('extension/chip/payment/chip|cancel_redirect');
+			$params['cancel_redirect'] = $this->url->link('extension/chip/payment/chip|cancel_redirect', 'order_id=' . (int)$this->session->data['order_id']);
 		}
 
 		if ($this->config->get('payment_chip_failed_behavior') == 'fail_order') {
-			$params['failure_redirect'] = $this->url->link('extension/chip/payment/chip|failure_redirect');
+			$params['failure_redirect'] = $this->url->link('extension/chip/payment/chip|failure_redirect', 'order_id=' . (int)$this->session->data['order_id']);
 		}
 
 		foreach ($products as $product) {
@@ -552,8 +552,11 @@ class Chip extends \Opencart\System\Engine\Controller {
 			'environment_type' => $environment_type
 		]);
 
-		// Get token data from database.
-		$token_data = $this->model_extension_chip_payment_chip->getTokenByChipTokenId((int)$chip_token_id);
+		// Get token data from database, restricted to the order's customer.
+		$customer_id = (int)$order_info['customer_id'];
+		$token_data = ($customer_id > 0 && (int)$this->customer->getId() === $customer_id)
+			? $this->model_extension_chip_payment_chip->getToken($customer_id, (int)$chip_token_id)
+			: null;
 
 		if (!$token_data || !isset($token_data['token_id'])) {
 			$json['error'] = $this->language->get('error_invalid_token');
@@ -653,6 +656,30 @@ class Chip extends \Opencart\System\Engine\Controller {
 	}
 
 	/**
+	 * Whether the requested order belongs to this session or logged-in customer.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return bool
+	 */
+	private function orderBelongsToCurrentCustomer(int $order_id): bool {
+		if (isset($this->session->data['order_id']) && (int)$this->session->data['order_id'] === $order_id) {
+			return true;
+		}
+
+		if ($this->customer->isLogged()) {
+			$this->load->model('checkout/order');
+			$order_info = $this->model_checkout_order->getOrder($order_id);
+
+			if ($order_info && isset($order_info['customer_id']) && (int)$order_info['customer_id'] === (int)$this->customer->getId()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * @return void
 	 */
 	public function success_redirect() {
@@ -664,6 +691,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 		}
 
 		$order_id = (int)$this->request->get['order_id'];
+
+		if (!$this->orderBelongsToCurrentCustomer($order_id)) {
+			exit($this->language->get('invalid_redirect'));
+		}
 
 		// Load model and get report data.
 		$this->load->model('extension/chip/payment/chip');
@@ -739,6 +770,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		$order_id = (int)$this->request->get['order_id'];
 
+		if (!$this->orderBelongsToCurrentCustomer($order_id)) {
+			exit($this->language->get('invalid_redirect'));
+		}
+
 		// Load model and get report data.
 		$this->load->model('extension/chip/payment/chip');
 
@@ -755,6 +790,14 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$this->db->query("SELECT GET_LOCK('payment_chip_payment_$purchase_id', 15);");
 
 		$order_info = $this->model_checkout_order->getOrder($order_id);
+
+		if ((int)$order_info['order_status_id'] === (int)$this->config->get('payment_chip_paid_order_status_id')) {
+			$this->db->query("SELECT RELEASE_LOCK('payment_chip_payment_$purchase_id');");
+
+			$this->response->redirect($this->url->link('checkout/success'));
+
+			return;
+		}
 
 		if ($order_info['order_status_id'] != $this->config->get('payment_chip_canceled_order_status_id')) {
 			$this->model_checkout_order->addHistory($order_id, $this->config->get('payment_chip_canceled_order_status_id'), $this->language->get('payment_canceled') . ' ' . $purchase_id, true);
@@ -781,6 +824,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		$order_id = (int)$this->request->get['order_id'];
 
+		if (!$this->orderBelongsToCurrentCustomer($order_id)) {
+			exit($this->language->get('invalid_redirect'));
+		}
+
 		// Load model and get report data.
 		$this->load->model('extension/chip/payment/chip');
 
@@ -797,6 +844,14 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$this->db->query("SELECT GET_LOCK('payment_chip_payment_$purchase_id', 15);");
 
 		$order_info = $this->model_checkout_order->getOrder($order_id);
+
+		if ((int)$order_info['order_status_id'] === (int)$this->config->get('payment_chip_paid_order_status_id')) {
+			$this->db->query("SELECT RELEASE_LOCK('payment_chip_payment_$purchase_id');");
+
+			$this->response->redirect($this->url->link('checkout/success'));
+
+			return;
+		}
 
 		if ($order_info['order_status_id'] != $this->config->get('payment_chip_failed_order_status_id')) {
 			$this->model_checkout_order->addHistory($order_id, $this->config->get('payment_chip_failed_order_status_id'), $this->language->get('payment_failed') . ' ' . $purchase_id, true);
