@@ -1106,17 +1106,13 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$purchase = $this->model_extension_chip_payment_chip->get_purchase($purchase_id);
 		$purchase_status = $this->purchaseStatus($purchase);
 
-		// Only cancel a still-open pre-payment purchase at the gateway. A
-		// purchase that has already ended is past the point where CHIP
-		// accepts a cancel call: fall through and cancel the order locally.
-		// Never cancel pending_*, hold or paid.
-		if (!$this->purchaseIsFinalFailure($purchase)) {
-			if (!in_array($purchase_status, ['created', 'sent', 'viewed', 'error', 'overdue'], true)) {
-				$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
-
-				return;
-			}
-
+		// Check the pre-payment status list first: CHIP still treats an
+		// `error` purchase (a declined attempt) as payable, even though
+		// purchaseIsFinalFailure() also matches it for local cancel. Cancel
+		// at the gateway while the purchase is still open; only expired,
+		// blocked and cancelled fall through to a local cancel without a
+		// gateway call. Never cancel pending_*, hold or paid.
+		if (in_array($purchase_status, ['created', 'sent', 'viewed', 'error', 'overdue'], true)) {
 			// CHIP marks the purchase cancelled only through this endpoint, so
 			// an abandoned purchase stays payable until it is called. Cancel
 			// the order locally only when the gateway confirms cancellation.
@@ -1129,6 +1125,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 			}
 
 			$purchase = $cancel_result;
+		} elseif (!$this->purchaseIsFinalFailure($purchase)) {
+			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
+
+			return;
 		}
 
 		// Only act when CHIP confirms a final non-paid state. This also makes a
