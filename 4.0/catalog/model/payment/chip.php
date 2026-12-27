@@ -159,6 +159,21 @@ class Chip extends \Opencart\System\Engine\Model {
 	}
 
 	/**
+	 * Cancel a pending purchase at the gateway.
+	 *
+	 * CHIP only marks a purchase `cancelled` after this call. Without it a
+	 * purchase abandoned on the payment page stays open and can still be
+	 * paid after the order has been canceled locally.
+	 *
+	 * @param string $purchase_id
+	 *
+	 * @return mixed
+	 */
+	public function cancel_purchase($purchase_id) {
+		return $this->call('POST', "/purchases/{$purchase_id}/cancel/");
+	}
+
+	/**
 	 * @param string $currency
 	 * @param int    $amount
 	 *
@@ -316,21 +331,6 @@ class Chip extends \Opencart\System\Engine\Model {
 		];
 
 		return $this->call('POST', "/purchases/{$purchase_id}/charge/", $params);
-	}
-
-	/**
-	 * @param int $chip_token_id
-	 *
-	 * @return ?array
-	 */
-	public function getTokenByChipTokenId(int $chip_token_id): ?array {
-		$query = $this->db->query("SELECT * FROM `" . DB_PREFIX . "chip_token` WHERE `chip_token_id` = " . (int)$chip_token_id);
-
-		if ($query->num_rows) {
-			return $query->row;
-		}
-
-		return null;
 	}
 
 	/**
