@@ -1,5 +1,18 @@
 == Changelog ==
 
+## [1.4.4] - 2026-12-26
+
+### Security
+- Stored-card updates require the saved token to belong to the current customer and order; invalid or foreign tokens are rejected before creating any CHIP purchase, report row, or subscription plan.
+- Card-update callbacks require a matching non-empty brand ID and strict order-ID validation; redirect URLs now use `Url::link(..., true)` so the gateway receives a literal `&`, and callbacks/redirects are bound to the order and payment method.
+- Paid, success, cancel, and failure paths share a per-order lock; lock acquisition is checked and released explicitly, paid/processing/complete/`chip_report` paid orders are protected, and cancel/failure only proceed after the gateway confirms the purchase is in an allowed unpaid state.
+- `cancel_redirect()` calls `POST /purchases/{id}/cancel/` for open pre-payment statuses (`created`, `sent`, `viewed`, `error`, `overdue`) and cancels the local order only when the gateway reports `cancelled`; final-failure statuses use the local cancel path.
+- `purchaseIsFinalFailure()` matches CHIP's actual final statuses (`error`, `expired`, `blocked`, `cancelled`); non-final statuses no longer cancel orders, and refund/chargeback states are surfaced with appropriate history/status and redirected to failure rather than success.
+
+### Fixed
+- `partially_refunded` no longer resets the order to status 0 when the paid callback never landed; `chargeback_reversed` maps to paid, and partially refunded orders get a history entry without being marked fully refunded.
+- Removed the unused unscoped `getTokenByChipTokenId()` model helper across the 1.5–4.0 builds.
+
 ## [1.4.3] - 2026-12-16
 
 ### Security
