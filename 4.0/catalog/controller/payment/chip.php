@@ -783,6 +783,21 @@ class Chip extends \Opencart\System\Engine\Controller {
 	}
 
 	/**
+	 * Normalised gateway status string for a purchase payload.
+	 *
+	 * @param mixed $purchase
+	 *
+	 * @return string
+	 */
+	private function purchaseStatus($purchase): string {
+		if (!is_array($purchase) || !isset($purchase['status'])) {
+			return '';
+		}
+
+		return strtolower(trim((string)$purchase['status']));
+	}
+
+	/**
 	 * Whether the gateway reports the purchase as paid or already settled.
 	 *
 	 * @param mixed $purchase
@@ -888,10 +903,12 @@ class Chip extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
-		if (!isset($purchase['status']) || $purchase['status'] != 'paid') {
+		if (!in_array($this->purchaseStatus($purchase), ['paid', 'cleared', 'settled'], true)) {
 			$this->releaseOrderLock($order_id);
 
-			exit;
+			$this->response->redirect($this->url->link('checkout/failure'));
+
+			return;
 		}
 
 		unset($this->session->data['chip']);
@@ -930,18 +947,70 @@ class Chip extends \Opencart\System\Engine\Controller {
 	 *
 	 * @return void
 	 */
-	private function redirectUnchangedOnVerifiedPurchase(int $order_id, $purchase, string $default_route): void {
-		if ($this->purchaseIsPaid($purchase)) {
-			$status = isset($purchase['status']) ? strtolower(trim((string)$purchase['status'])) : '';
-
-			if ($status === 'paid') {
-				$this->response->redirect($this->url->link('extension/chip/payment/chip|success_redirect', 'order_id=' . $order_id, true));
-			} else {
-				$this->response->redirect($this->url->link('checkout/success'));
-			}
-		} else {
+	private function redirectUnchangedOnVerifiedPurchase(int $order_id, $order_info, $purchase, string $default_route): void {
+		if (!$this->purchaseIsPaid($purchase)) {
 			$this->response->redirect($this->url->link($default_route));
+
+			return;
 		}
+
+		if (in_array($this->purchaseStatus($purchase), ['paid', 'cleared', 'settled'], true)) {
+			$this->response->redirect($this->url->link('extension/chip/payment/chip|success_redirect', 'order_id=' . $order_id, true));
+
+			return;
+		}
+
+		// hold/preauthorized and refund/chargeback states must still surface the
+		// order to the merchant and record the gateway state on the order.
+		$this->recordUnchangedPurchaseHistory($order_id, $order_info, $purchase);
+
+		$this->response->redirect($this->url->link('checkout/success'));
+	}
+
+	/**
+	 * Record a history entry (and a non-zero status) when the gateway reports
+	 * an authorised, refunded or chargeback state without a paid transition.
+	 *
+	 * @param int    $order_id
+	 * @param array  $order_info
+	 * @param mixed  $purchase
+	 *
+	 * @return void
+	 */
+	private function recordUnchangedPurchaseHistory(int $order_id, array $order_info, $purchase): void {
+		$status = $this->purchaseStatus($purchase);
+
+		$chargeback_statuses = ['chargeback', 'chargeback_reversed'];
+		$refund_statuses = ['pending_refund', 'partially_refunded', 'refunded'];
+
+		if (in_array($status, $chargeback_statuses, true)) {
+			$order_status_id = (int)$this->config->get('payment_chip_refunded_order_status_id');
+			$comment = $this->language->get('payment_chargeback');
+		} elseif (in_array($status, $refund_statuses, true)) {
+			$order_status_id = (int)$this->config->get('payment_chip_refunded_order_status_id');
+			$comment = $this->language->get('payment_refunded');
+		} else {
+			// hold / preauthorized: keep the order in a pending, non-paid state.
+			$order_status_id = (int)$this->config->get('config_order_status_id');
+			$comment = $this->language->get('payment_pending');
+		}
+
+		if ($order_status_id <= 0) {
+			$order_status_id = (int)$this->config->get('config_order_status_id');
+		}
+
+		if ($order_status_id <= 0) {
+			return;
+		}
+
+		if ((int)$order_info['order_status_id'] === $order_status_id) {
+			return;
+		}
+
+		$purchase_id = isset($purchase['id']) ? (string)$purchase['id'] : '';
+
+		$this->load->model('checkout/order');
+		$this->model_checkout_order->addHistory($order_id, $order_status_id, trim($comment . ' ' . strtoupper($status) . ' ' . $purchase_id), false);
 	}
 
 	/**
@@ -1001,7 +1070,7 @@ class Chip extends \Opencart\System\Engine\Controller {
 		// the gateway has already ended.
 		if (!$this->purchaseIsFinalFailure($purchase)) {
 			$this->releaseOrderLock($order_id);
-			$this->redirectUnchangedOnVerifiedPurchase($order_id, $purchase, 'checkout/failure');
+			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
 
 			return;
 		}
@@ -1072,7 +1141,7 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		if (!$this->purchaseIsFinalFailure($purchase)) {
 			$this->releaseOrderLock($order_id);
-			$this->redirectUnchangedOnVerifiedPurchase($order_id, $purchase, 'checkout/failure');
+			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
 
 			return;
 		}
