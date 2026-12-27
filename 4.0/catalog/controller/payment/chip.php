@@ -759,7 +759,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 	 * Whether the gateway reports a final non-paid purchase state.
 	 *
 	 * Cancel and failure redirects are state-changing GET requests, so they
-	 * must only act when CHIP confirms the purchase has already ended. A
+	 * must only act when CHIP confirms the purchase has already ended. CHIP
+	 * leaves a declined or failed attempt in `error` and ends a purchase as
+	 * `expired`, `blocked` or `cancelled`; `failed`, `declined` and
+	 * `canceled` are not CHIP statuses, and `overdue` is still payable. A
 	 * pending, paid, refund or dispute status leaves the order untouched.
 	 *
 	 * @param mixed $purchase
@@ -772,13 +775,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 		}
 
 		return in_array(strtolower(trim((string)$purchase['status'])), [
-			'failed',
-			'declined',
+			'error',
 			'expired',
-			'cancelled',
-			'canceled',
 			'blocked',
-			'overdue'
+			'cancelled'
 		], true);
 	}
 
@@ -1104,6 +1104,19 @@ class Chip extends \Opencart\System\Engine\Controller {
 		}
 
 		$purchase = $this->model_extension_chip_payment_chip->get_purchase($purchase_id);
+
+		// CHIP marks the purchase cancelled only through this endpoint, so an
+		// abandoned purchase stays payable until it is called. Cancel the
+		// order locally only when the gateway confirms the cancellation.
+		$cancel_result = $this->model_extension_chip_payment_chip->cancel_purchase($purchase_id);
+
+		if ($this->purchaseStatus($cancel_result) !== 'cancelled') {
+			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
+
+			return;
+		}
+
+		$purchase = $cancel_result;
 
 		// Only act when CHIP confirms a final non-paid state. This also makes a
 		// cross-site GET harmless: it can only change an order whose purchase
