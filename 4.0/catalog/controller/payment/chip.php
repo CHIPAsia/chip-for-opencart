@@ -992,11 +992,25 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$current_status_id = isset($order_info['order_status_id']) ? (int)$order_info['order_status_id'] : 0;
 
 		// A partial refund leaves the order partly paid: record the history
-		// entry without changing the status to the full-refund state.
+		// entry without changing the status to the full-refund state. When the
+		// paid callback never landed the order is still at status 0, so fall
+		// back to the paid status to surface it to the merchant.
 		if ($status === 'partially_refunded') {
+			$history_status_id = ($current_status_id > 0)
+				? $current_status_id
+				: (int)$this->config->get('payment_chip_paid_order_status_id');
+
+			if ($history_status_id <= 0) {
+				$history_status_id = (int)$this->config->get('config_order_status_id');
+			}
+
+			if ($history_status_id <= 0) {
+				return;
+			}
+
 			$this->load->model('checkout/order');
 			$comment = $this->language->get('payment_refunded') . ' ' . strtoupper($status) . ' ' . $purchase_id;
-			$this->model_checkout_order->addHistory($order_id, $current_status_id, trim($comment), false);
+			$this->model_checkout_order->addHistory($order_id, $history_status_id, trim($comment), false);
 
 			return;
 		}
@@ -1089,8 +1103,8 @@ class Chip extends \Opencart\System\Engine\Controller {
 		// cross-site GET harmless: it can only change an order whose purchase
 		// the gateway has already ended.
 		if (!$this->purchaseIsFinalFailure($purchase)) {
-			$this->releaseOrderLock($order_id);
 			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
+			$this->releaseOrderLock($order_id);
 
 			return;
 		}
@@ -1160,8 +1174,8 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$purchase = $this->model_extension_chip_payment_chip->get_purchase($purchase_id);
 
 		if (!$this->purchaseIsFinalFailure($purchase)) {
-			$this->releaseOrderLock($order_id);
 			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
+			$this->releaseOrderLock($order_id);
 
 			return;
 		}
