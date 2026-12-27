@@ -949,12 +949,14 @@ class Chip extends \Opencart\System\Engine\Controller {
 	 */
 	private function redirectUnchangedOnVerifiedPurchase(int $order_id, $order_info, $purchase, string $default_route): void {
 		if (!$this->purchaseIsPaid($purchase)) {
+			$this->releaseOrderLock($order_id);
 			$this->response->redirect($this->url->link($default_route));
 
 			return;
 		}
 
 		if (in_array($this->purchaseStatus($purchase), ['paid', 'cleared', 'settled'], true)) {
+			$this->releaseOrderLock($order_id);
 			$this->response->redirect($this->url->link('extension/chip/payment/chip|success_redirect', 'order_id=' . $order_id, true));
 
 			return;
@@ -964,6 +966,10 @@ class Chip extends \Opencart\System\Engine\Controller {
 		// order to the merchant and record the gateway state on the order.
 		$status = $this->purchaseStatus($purchase);
 		$this->recordUnchangedPurchaseHistory($order_id, $order_info, $purchase);
+
+		// OpenCart 4.0's Response::redirect() exits the script, so the lock must
+		// be released here before redirecting rather than in the caller.
+		$this->releaseOrderLock($order_id);
 
 		// Only a hold/preauthorization is an awaiting-capture state that can show
 		// the success page; refunded and disputed orders go to the failure page.
@@ -1104,7 +1110,6 @@ class Chip extends \Opencart\System\Engine\Controller {
 		// the gateway has already ended.
 		if (!$this->purchaseIsFinalFailure($purchase)) {
 			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
-			$this->releaseOrderLock($order_id);
 
 			return;
 		}
@@ -1175,7 +1180,6 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		if (!$this->purchaseIsFinalFailure($purchase)) {
 			$this->redirectUnchangedOnVerifiedPurchase($order_id, $order_info, $purchase, 'checkout/failure');
-			$this->releaseOrderLock($order_id);
 
 			return;
 		}
