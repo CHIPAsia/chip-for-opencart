@@ -962,9 +962,18 @@ class Chip extends \Opencart\System\Engine\Controller {
 
 		// hold/preauthorized and refund/chargeback states must still surface the
 		// order to the merchant and record the gateway state on the order.
+		$status = $this->purchaseStatus($purchase);
 		$this->recordUnchangedPurchaseHistory($order_id, $order_info, $purchase);
 
-		$this->response->redirect($this->url->link('checkout/success'));
+		// Only a hold/preauthorization is an awaiting-capture state that can show
+		// the success page; refunded and disputed orders go to the failure page.
+		if (in_array($status, ['hold', 'preauthorized'], true)) {
+			$this->response->redirect($this->url->link('checkout/success'));
+
+			return;
+		}
+
+		$this->response->redirect($this->url->link($default_route));
 	}
 
 	/**
@@ -979,14 +988,27 @@ class Chip extends \Opencart\System\Engine\Controller {
 	 */
 	private function recordUnchangedPurchaseHistory(int $order_id, array $order_info, $purchase): void {
 		$status = $this->purchaseStatus($purchase);
+		$purchase_id = isset($purchase['id']) ? (string)$purchase['id'] : '';
+		$current_status_id = isset($order_info['order_status_id']) ? (int)$order_info['order_status_id'] : 0;
 
-		$chargeback_statuses = ['chargeback', 'chargeback_reversed'];
-		$refund_statuses = ['pending_refund', 'partially_refunded', 'refunded'];
+		// A partial refund leaves the order partly paid: record the history
+		// entry without changing the status to the full-refund state.
+		if ($status === 'partially_refunded') {
+			$this->load->model('checkout/order');
+			$comment = $this->language->get('payment_refunded') . ' ' . strtoupper($status) . ' ' . $purchase_id;
+			$this->model_checkout_order->addHistory($order_id, $current_status_id, trim($comment), false);
 
-		if (in_array($status, $chargeback_statuses, true)) {
+			return;
+		}
+
+		if ($status === 'chargeback_reversed') {
+			// The merchant keeps the funds, so the order is paid again.
+			$order_status_id = (int)$this->config->get('payment_chip_paid_order_status_id');
+			$comment = $this->language->get('payment_chargeback');
+		} elseif ($status === 'chargeback') {
 			$order_status_id = (int)$this->config->get('payment_chip_refunded_order_status_id');
 			$comment = $this->language->get('payment_chargeback');
-		} elseif (in_array($status, $refund_statuses, true)) {
+		} elseif (in_array($status, ['pending_refund', 'refunded'], true)) {
 			$order_status_id = (int)$this->config->get('payment_chip_refunded_order_status_id');
 			$comment = $this->language->get('payment_refunded');
 		} else {
@@ -1003,11 +1025,9 @@ class Chip extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
-		if ((int)$order_info['order_status_id'] === $order_status_id) {
+		if ($current_status_id === $order_status_id) {
 			return;
 		}
-
-		$purchase_id = isset($purchase['id']) ? (string)$purchase['id'] : '';
 
 		$this->load->model('checkout/order');
 		$this->model_checkout_order->addHistory($order_id, $order_status_id, trim($comment . ' ' . strtoupper($status) . ' ' . $purchase_id), false);
