@@ -343,6 +343,19 @@ class Chip extends \Opencart\System\Engine\Controller {
 		$order_info = $this->model_checkout_order->getOrder($this->session->data['order_id']);
 		$products = $this->model_checkout_order->getProducts($this->session->data['order_id']);
 
+		// Get token data from database, restricted to the order's customer.
+		$customer_id = (int)$order_info['customer_id'];
+		$token_data = ($customer_id > 0 && (int)$this->customer->getId() === $customer_id)
+			? $this->model_extension_chip_payment_chip->getToken($customer_id, (int)$chip_token_id)
+			: null;
+
+		if (!$token_data || !isset($token_data['token_id'])) {
+			$json['error'] = $this->language->get('error_invalid_token');
+			$this->response->addHeader('Content-Type: application/json');
+			$this->response->setOutput(json_encode($json));
+			return;
+		}
+
 		// Reject if MYR currency is not set up.
 		if (!$this->currency->has('MYR')) {
 			$json['error'] = $this->language->get('pending_myr_setup');
@@ -551,19 +564,6 @@ class Chip extends \Opencart\System\Engine\Controller {
 			'amount'           => $amount,
 			'environment_type' => $environment_type
 		]);
-
-		// Get token data from database, restricted to the order's customer.
-		$customer_id = (int)$order_info['customer_id'];
-		$token_data = ($customer_id > 0 && (int)$this->customer->getId() === $customer_id)
-			? $this->model_extension_chip_payment_chip->getToken($customer_id, (int)$chip_token_id)
-			: null;
-
-		if (!$token_data || !isset($token_data['token_id'])) {
-			$json['error'] = $this->language->get('error_invalid_token');
-			$this->response->addHeader('Content-Type: application/json');
-			$this->response->setOutput(json_encode($json));
-			return;
-		}
 
 		// Charge the stored token.
 		$this->model_extension_chip_payment_chip->chargeToken($chip_id, $token_data['token_id']);

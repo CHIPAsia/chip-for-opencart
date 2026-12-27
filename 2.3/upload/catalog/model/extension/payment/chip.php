@@ -592,16 +592,6 @@ return date('Y-m-d H:i:s', strtotime('+' . $offset . ' day', $timestamp));
 		return $this->call('POST', "/purchases/{$purchase_id}/charge/", $params);
 	}
 
-	public function getTokenByChipTokenId($chip_token_id) {
-		$query = $this->db->query("SELECT * FROM `" . DB_PREFIX . "chip_token` WHERE `chip_token_id` = " . (int)$chip_token_id);
-
-		if ($query->num_rows) {
-			return $query->row;
-		}
-
-		return null;
-	}
-
 	public function addToken($data) {
 		$this->db->query("INSERT INTO `" . DB_PREFIX . "chip_token`
 			(`customer_id`, `token_id`, `type`, `card_name`, `card_number`, `card_expire_month`, `card_expire_year`, `date_added`)

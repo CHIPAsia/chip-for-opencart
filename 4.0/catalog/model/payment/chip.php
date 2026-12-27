@@ -319,21 +319,6 @@ class Chip extends \Opencart\System\Engine\Model {
 	}
 
 	/**
-	 * @param int $chip_token_id
-	 *
-	 * @return ?array
-	 */
-	public function getTokenByChipTokenId(int $chip_token_id): ?array {
-		$query = $this->db->query("SELECT * FROM `" . DB_PREFIX . "chip_token` WHERE `chip_token_id` = " . (int)$chip_token_id);
-
-		if ($query->num_rows) {
-			return $query->row;
-		}
-
-		return null;
-	}
-
-	/**
 	 * @param array $data
 	 *
 	 * @return void
